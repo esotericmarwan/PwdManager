@@ -1,0 +1,10 @@
+# Build files
+build/
+
+# Vault files
+*.dat
+*.log
+
+# IDE files
+.vscode/
+.idea/
