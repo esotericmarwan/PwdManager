@@ -1,30 +1,98 @@
 #include "storage/Storage.hpp"
-#include <iostream>
-#include <cassert>
+#include "TestUtil.hpp"
+
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+
+static VaultData makeVaultData(const std::string& password,
+                               const std::string& plaintext) {
+    VaultData data;
+    data.salt = Encryption::generateSalt();
+
+    Encryption encryption(password, data.salt);
+    data.encrypted = encryption.encrypt(plaintext);
+
+    return data;
+}
 
 int main() {
 
-    VaultData original;
+    // --- Save / load round trip ---
+    {
+        TempFile file("pwdmanager_test_storage_roundtrip.dat");
 
-    original.salt = Encryption::generateSalt();
+        VaultData original = makeVaultData("test-password", "MySecret123!");
+        Storage::save(file.str(), original);
 
-    Encryption encryption("test-password", original.salt);
+        VaultData loaded = Storage::load(file.str());
 
-    original.encrypted = encryption.encrypt("MySecret123!");
+        CHECK(original.salt == loaded.salt);
+        CHECK(original.encrypted.nonce == loaded.encrypted.nonce);
+        CHECK(original.encrypted.ciphertext == loaded.encrypted.ciphertext);
 
-    Storage::save("test_vault.dat", original);
+        Encryption decryption("test-password", loaded.salt);
+        CHECK(decryption.decrypt(loaded.encrypted) == "MySecret123!");
+    }
 
-    VaultData loaded = Storage::load("test_vault.dat");
+    // --- Saving again overwrites the previous contents ---
+    {
+        TempFile file("pwdmanager_test_storage_overwrite.dat");
 
-    assert(original.salt == loaded.salt);
-    assert(original.encrypted.nonce == loaded.encrypted.nonce);
-    assert(original.encrypted.ciphertext == loaded.encrypted.ciphertext);
+        VaultData first = makeVaultData("pw", "first version, quite a bit longer");
+        Storage::save(file.str(), first);
 
-    Encryption decryption("test-password", loaded.salt);
+        VaultData second = makeVaultData("pw", "second");
+        Storage::save(file.str(), second);
 
-    assert(decryption.decrypt(loaded.encrypted) == "MySecret123!");
+        VaultData loaded = Storage::load(file.str());
 
-    std::cout << "Storage test passed!\n";
+        CHECK(loaded.salt == second.salt);
+        CHECK(loaded.encrypted.ciphertext == second.encrypted.ciphertext);
 
-    return 0;
+        Encryption decryption("pw", loaded.salt);
+        CHECK(decryption.decrypt(loaded.encrypted) == "second");
+    }
+
+    // --- Empty plaintext round-trips through storage ---
+    {
+        TempFile file("pwdmanager_test_storage_empty.dat");
+
+        VaultData original = makeVaultData("pw", "");
+        Storage::save(file.str(), original);
+
+        VaultData loaded = Storage::load(file.str());
+        Encryption decryption("pw", loaded.salt);
+        CHECK(decryption.decrypt(loaded.encrypted).empty());
+    }
+
+    // --- Loading a missing file throws ---
+    {
+        TempFile file("pwdmanager_test_storage_missing.dat");
+        CHECK_THROWS(Storage::load(file.str()), std::runtime_error);
+    }
+
+    // --- Loading a truncated file throws ---
+    {
+        TempFile file("pwdmanager_test_storage_truncated.dat");
+
+        Storage::save(file.str(), makeVaultData("pw", "some secret data"));
+
+        const auto size = std::filesystem::file_size(file.path);
+        std::filesystem::resize_file(file.path, size - 5);
+
+        CHECK_THROWS(Storage::load(file.str()), std::runtime_error);
+    }
+
+    // --- Loading a file shorter than the header throws ---
+    {
+        TempFile file("pwdmanager_test_storage_tiny.dat");
+
+        Storage::save(file.str(), makeVaultData("pw", "x"));
+        std::filesystem::resize_file(file.path, 10);
+
+        CHECK_THROWS(Storage::load(file.str()), std::runtime_error);
+    }
+
+    return finish("StorageTest");
 }
