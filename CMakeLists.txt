@@ -97,3 +97,4 @@ add_pwd_test(IntegrationTest
     src/security/Encryption.cpp
     src/storage/Storage.cpp
 )
+install(TARGETS PasswordManager RUNTIME DESTINATION bin)
