@@ -25,6 +25,7 @@ A command-line password manager written in modern C++17. Credentials are stored 
 | Integrity | AEAD authentication tag; decryption fails on any modification |
 | Random numbers | Linux `getrandom()` with rejection sampling to avoid modulo bias |
 | Key handling | Key is zeroed with `sodium_memzero` on destruction; `Encryption` is non-copyable |
+| Vault writes | Written to a temp file, `fsync`ed, then atomically renamed; file mode `0600` |
 
 ### Vault file format
 
@@ -60,9 +61,12 @@ The plaintext inside the ciphertext is a simple newline-delimited serialization 
 │   ├── storage/      # binary vault file I/O
 │   └── vault/        # credential model + serialization
 └── tests/
+    ├── TestUtil.hpp
     ├── test_encryption.cpp
     ├── test_storage.cpp
-    └── test_vault.cpp
+    ├── test_vault.cpp
+    ├── test_generator.cpp
+    └── test_integration.cpp
 ```
 
 ## Getting Started
@@ -108,10 +112,10 @@ On first launch you will be asked to create a master password, and `vault.dat` i
 ### Tests
 
 ```bash
-./build/EncryptionTest
-./build/StorageTest
-./build/VaultTest
+cd build && ctest --output-on-failure
 ```
+
+The suite covers encryption (tamper detection, wrong password), storage (atomic saves, file permissions, corrupted files), the vault, the password generator, and a full save/load round trip.
 
 > The tests currently use `assert`, so build without `-DNDEBUG` (e.g. a Debug build) for them to be meaningful.
 
@@ -121,7 +125,6 @@ This is a learning project, and the following are known gaps:
 
 - The master password is echoed to the terminal while typing.
 - The master password is not confirmed when creating a vault.
-- Vault writes are not atomic, so a crash during a save could corrupt the file.
 - Secrets in memory (master password, decrypted credentials) are not securely wiped.
 - The vault file has no version header, and the loader does not bound-check stored sizes.
 - Linux only.
@@ -129,10 +132,10 @@ This is a learning project, and the following are known gaps:
 ## Roadmap
 
 - [ ] Hide master password input and confirm it on creation
-- [ ] Atomic saves (write to temp file, then rename) with restrictive file permissions
+- [X] Atomic saves (write to temp file, then rename) with restrictive file permissions
 - [ ] Versioned vault header that stores KDF parameters
 - [ ] Harden the loader against corrupted or malicious files
-- [ ] Register tests with CTest and expand coverage (generator, wrong password, removal)
+- [X] Register tests with CTest and expand coverage (generator, wrong password, removal)
 - [ ] Edit credentials, change master password, search
 - [ ] Secure memory handling for sensitive buffers
 - [ ] Higher Argon2id cost parameters
